@@ -485,6 +485,21 @@ impl App {
     }
 }
 
+/// Русская раскладка → та же клавиша в латинской (ЙЦУКЕН → QWERTY): горячие клавиши и коды для мыши
+/// зависят от места клавиши, а не от буквы на ней.
+fn latin(c: char) -> char {
+    const RU: &str = "йцукенгшщзхъфывапролджэячсмитьбю.ёЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭЯЧСМИТЬБЮ,Ё";
+    const EN: &str = "qwertyuiop[]asdfghjkl;'zxcvbnm,./`QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>?~";
+    RU.chars().position(|r| r == c).and_then(|i| EN.chars().nth(i)).unwrap_or(c)
+}
+
+fn normalize(mut key: KeyEvent) -> KeyEvent {
+    if let KeyCode::Char(c) = key.code {
+        key.code = KeyCode::Char(latin(c));
+    }
+    key
+}
+
 fn toggle(v: &mut bool, label: &str) -> String {
     *v = !*v;
     format!("{label} → {}", if *v { t("on", "вкл") } else { t("off", "выкл") })
@@ -562,7 +577,7 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App, rx: &Receiver<Msg>)
         if event::poll(Duration::from_millis(80))? {
             if let Event::Key(key) = event::read()? {
                 if key.kind == KeyEventKind::Press {
-                    app.on_key(key);
+                    app.on_key(normalize(key));
                 }
             }
         }
@@ -597,4 +612,20 @@ pub fn run(device: Option<PathBuf>) -> io::Result<()> {
     drop(app);
     let _ = handle.join();
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn russian_layout_maps_to_qwerty() {
+        let both = |a: &str, b: &str| a.chars().zip(b.chars()).all(|(r, e)| latin(r) == e);
+        assert!(both("йкролд", "qrhjkl"));
+        assert!(both("ЙС", "QC"));
+        assert_eq!(latin('1'), '1');
+        // Ctrl+С в русской раскладке — это Ctrl+C для мыши
+        let key = KeyEvent::new(KeyCode::Char('с'), KeyModifiers::CONTROL);
+        assert_eq!(key_to_action(normalize(key)), Some(Action::Combo { mods: 1, key: Key::Keyboard(0x06) }));
+    }
 }
